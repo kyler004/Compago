@@ -6,8 +6,10 @@ import { loadEnv } from './config/env';
 import { ExportsModule } from './exports/exports.module';
 import { FormsModule } from './forms/forms.module';
 import { HealthModule } from './health/health.module';
+import { LookupTablesModule } from './lookups/lookups.module';
 import { MediaModule } from './media/media.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProjectsModule } from './projects/projects.module';
 import { RedisModule } from './redis/redis.module';
 import { StorageModule } from './storage/storage.module';
 import { SubmissionsModule } from './submissions/submissions.module';
@@ -33,6 +35,8 @@ const env = loadEnv();
     StorageModule,
     HealthModule,
     AuthModule,
+    ProjectsModule,
+    LookupTablesModule,
     FormsModule,
     SyncModule,
     SubmissionsModule,

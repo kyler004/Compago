@@ -58,7 +58,7 @@ export async function pullDeltaManifest(apiBaseUrl: string): Promise<{ updatedFo
            schema_json = excluded.schema_json`,
         fv.formVersionId,
         fv.formId,
-        '',
+        fv.projectId,
         fv.formSlug,
         fv.versionNumber,
         fv.schemaHash,

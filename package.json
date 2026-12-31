@@ -18,7 +18,7 @@
     "db:generate": "pnpm --filter @compago/db db:generate",
     "db:migrate:dev": "pnpm --filter @compago/db db:migrate:dev",
     "db:migrate:deploy": "pnpm --filter @compago/db db:migrate:deploy",
-    "infra:up": "docker compose up -d postgres redis minio minio-init tusd",
+    "infra:up": "docker compose up -d postgres redis s3 tusd",
     "infra:down": "docker compose down"
   },
   "devDependencies": {

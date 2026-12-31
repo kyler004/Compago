@@ -109,12 +109,12 @@ export class AuthService {
       if (row.rotated_at) {
         const elapsed = Date.now() - row.rotated_at.getTime();
         if (elapsed > REFRESH_GRACE_WINDOW_MS) {
-          // Reuse outside concurrent multi-tab / 2G retry grace window: revoke token family
+          // Reuse outside concurrent multi-tab / 2G retry grace window: commit revocation of entire family
           await tx.refreshToken.updateMany({
             where: { familyId: row.family_id, revokedAt: null },
             data: { revokedAt: new Date() },
           });
-          throw new UnauthorizedException('Refresh token reuse detected.');
+          return { reuseDetected: true as const };
         }
       }
 
@@ -145,8 +145,12 @@ export class AuthService {
         });
       }
 
-      return { user, deviceId: row.device_id ?? undefined, newRawRefresh };
+      return { reuseDetected: false as const, user, deviceId: row.device_id ?? undefined, newRawRefresh };
     });
+
+    if (result.reuseDetected) {
+      throw new UnauthorizedException('Refresh token reuse detected.');
+    }
 
     const accessToken = await this.signAccessToken(result.user.id, result.user.email, result.deviceId);
     return {

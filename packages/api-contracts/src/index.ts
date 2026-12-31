@@ -33,6 +33,7 @@ export interface AuthSessionDto {
 }
 
 export interface SyncManifestFormVersionDto {
+  projectId: string;
   formId: string;
   formVersionId: string;
   formSlug: string;
