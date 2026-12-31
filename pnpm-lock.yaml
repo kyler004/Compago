@@ -266,9 +266,18 @@ importers:
       '@nestjs/cli':
         specifier: ^11.0.7
         version: 11.0.24(@types/node@22.20.8)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)
+      '@types/adm-zip':
+        specifier: ^0.5.7
+        version: 0.5.8
       '@types/node':
         specifier: ^22.15.21
         version: 22.20.8
+      adm-zip:
+        specifier: ^0.5.16
+        version: 0.5.18
+      exceljs:
+        specifier: ^4.4.0
+        version: 4.4.0
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -2409,6 +2418,9 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@types/adm-zip@0.5.8':
+    resolution: {integrity: sha512-RVVH7QvZYbN+ihqZ4kX/dMiowf6o+Jk1fNwiSdx0NahBJLU787zkULhGhJM8mf/obmLGmgdMM0bXsQTmyfbR7Q==}
+
   '@types/archiver@6.0.4':
     resolution: {integrity: sha512-ULdQpARQ3sz9WH4nb98mJDYA0ft2A8C4f4fovvUcFwINa1cgGjY36JCAYuP5YypRq4mco1lJp1/7jEMS2oR0Hg==}
 
@@ -2611,6 +2623,10 @@ packages:
     resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
     engines: {node: '>=0.4.0'}
     hasBin: true
+
+  adm-zip@0.5.18:
+    resolution: {integrity: sha512-ufJnssQGbxzLNS1Ho9bCtX4rQKCCvoVuDLHoJyc3F9dOGDB4BkWs2Ci0kv53lqocAEQ/Cbi+I2XCsNYGqVYqng==}
+    engines: {node: '>=12.0'}
 
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
@@ -8034,6 +8050,10 @@ snapshots:
   '@turbo/windows-arm64@2.11.18':
     optional: true
 
+  '@types/adm-zip@0.5.8':
+    dependencies:
+      '@types/node': 22.20.8
+
   '@types/archiver@6.0.4':
     dependencies:
       '@types/readdir-glob': 1.1.5
@@ -8292,6 +8312,8 @@ snapshots:
       acorn: 8.19.2
 
   acorn@8.19.2: {}
+
+  adm-zip@0.5.18: {}
 
   agent-base@7.1.4: {}
 
