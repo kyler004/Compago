@@ -87,7 +87,7 @@ export class SyncController {
         form: { projectId: { in: projectIds }, archivedAt: null },
       },
       include: {
-        form: { select: { id: true, slug: true } },
+        form: { select: { id: true, slug: true, projectId: true } },
       },
       orderBy: [{ publishedAt: 'desc' }],
       take: 200,
@@ -120,6 +120,7 @@ export class SyncController {
     return {
       serverSeq: maxLookupSeq.toString(),
       forms: publishedVersions.map((fv) => ({
+        projectId: fv.form.projectId,
         formId: fv.formId,
         formVersionId: fv.id,
         formSlug: fv.form.slug,
