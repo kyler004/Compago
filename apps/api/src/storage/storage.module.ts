@@ -1,4 +1,9 @@
-import { GetObjectCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  CreateBucketCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Global, Injectable, Module } from '@nestjs/common';
 import { loadEnv } from '../config/env';
@@ -26,6 +31,16 @@ export class S3Service {
       forcePathStyle: true,
       credentials,
     });
+  }
+
+  async ensureBuckets(): Promise<void> {
+    for (const bucket of [this.env.S3_MEDIA_BUCKET, this.env.S3_EXPORTS_BUCKET]) {
+      try {
+        await this.client.send(new HeadBucketCommand({ Bucket: bucket }));
+      } catch {
+        await this.client.send(new CreateBucketCommand({ Bucket: bucket }));
+      }
+    }
   }
 
   async checkReady(): Promise<void> {
