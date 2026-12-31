@@ -1,0 +1,111 @@
+import type { FormSchema } from './types.js';
+
+export const SAMPLE_WATER_SURVEY_SCHEMA: FormSchema = {
+  schemaVersion: 1,
+  formKey: 'water_point_audit_cm',
+  title: {
+    en: 'Community Water Point Assessment',
+    fr: 'Évaluation des points d’eau communautaires',
+  },
+  defaultLocale: 'fr',
+  nodes: [
+    {
+      id: 'n_region',
+      fieldId: 'region_code',
+      type: 'select_one',
+      required: true,
+      label: { en: 'Region', fr: 'Région' },
+      options: [
+        { value: 'LT', label: { en: 'Littoral', fr: 'Littoral' } },
+        { value: 'CE', label: { en: 'Centre', fr: 'Centre' } },
+        { value: 'EN', label: { en: 'Far North', fr: 'Extrême-Nord' } },
+      ],
+    },
+    {
+      id: 'n_village',
+      fieldId: 'village_name',
+      type: 'text',
+      required: true,
+      minLength: 2,
+      maxLength: 120,
+      label: { en: 'Village / Quarter Name', fr: 'Nom du village / quartier' },
+      hint: {
+        en: 'Enter official community name',
+        fr: 'Saisir le nom officiel de la localité',
+      },
+    },
+    {
+      id: 'n_functional',
+      fieldId: 'is_functional',
+      type: 'select_one',
+      required: true,
+      label: { en: 'Is the water point functional?', fr: 'Le point d’eau est-il fonctionnel ?' },
+      options: [
+        { value: 'yes', label: { en: 'Yes', fr: 'Oui' } },
+        { value: 'no', label: { en: 'No (Broken)', fr: 'Non (En panne)' } },
+      ],
+    },
+    {
+      id: 'n_downtime_days',
+      fieldId: 'downtime_days',
+      type: 'integer',
+      required: true,
+      min: 1,
+      max: 3650,
+      label: { en: 'Days out of service', fr: 'Nombre de jours de panne' },
+      relevant: {
+        kind: 'bin',
+        op: '==',
+        left: { kind: 'var', path: 'is_functional' },
+        right: { kind: 'lit', value: 'no' },
+      },
+    },
+    {
+      id: 'n_gps',
+      fieldId: 'gps_location',
+      type: 'geopoint',
+      required: true,
+      label: { en: 'GPS Coordinates', fr: 'Coordonnées GPS' },
+    },
+    {
+      id: 'n_photo',
+      fieldId: 'site_photo',
+      type: 'image',
+      required: false,
+      maxImageDimension: 1280,
+      imageQuality: 0.75,
+      label: { en: 'Site Photograph', fr: 'Photographie du site' },
+    },
+    {
+      id: 'n_outlets',
+      fieldId: 'water_outlets',
+      type: 'repeat_group',
+      minRepeat: 1,
+      maxRepeat: 20,
+      label: { en: 'Water Tap Outlets', fr: 'Bornes / robinets du site' },
+      children: [
+        {
+          id: 'n_outlet_flow',
+          fieldId: 'flow_liters_per_min',
+          type: 'decimal',
+          required: true,
+          min: 0,
+          max: 500,
+          label: { en: 'Flow (L/min)', fr: 'Débit (L/min)' },
+        },
+        {
+          id: 'n_outlet_status',
+          fieldId: 'outlet_condition',
+          type: 'select_one',
+          required: true,
+          label: { en: 'Condition', fr: 'État' },
+          options: [
+            { value: 'good', label: { en: 'Good', fr: 'Bon' } },
+            { value: 'leaking', label: { en: 'Leaking', fr: 'Fuite' } },
+            { value: 'blocked', label: { en: 'Blocked', fr: 'Bouché' } },
+          ],
+        },
+      ],
+    },
+  ],
+};

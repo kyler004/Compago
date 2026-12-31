@@ -1,0 +1,49 @@
+import { GetObjectCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Global, Injectable, Module } from '@nestjs/common';
+import { loadEnv } from '../config/env';
+
+@Injectable()
+export class S3Service {
+  private readonly env = loadEnv();
+  readonly client: S3Client;
+  readonly publicSignerClient: S3Client;
+
+  constructor() {
+    const credentials = {
+      accessKeyId: this.env.S3_ACCESS_KEY,
+      secretAccessKey: this.env.S3_SECRET_KEY,
+    };
+    this.client = new S3Client({
+      endpoint: this.env.S3_ENDPOINT,
+      region: this.env.S3_REGION,
+      forcePathStyle: true,
+      credentials,
+    });
+    this.publicSignerClient = new S3Client({
+      endpoint: this.env.S3_PUBLIC_ENDPOINT,
+      region: this.env.S3_REGION,
+      forcePathStyle: true,
+      credentials,
+    });
+  }
+
+  async checkReady(): Promise<void> {
+    await this.client.send(new HeadBucketCommand({ Bucket: this.env.S3_MEDIA_BUCKET }));
+  }
+
+  async getSignedDownloadUrl(bucket: string, key: string, expiresInSeconds = 900): Promise<string> {
+    return getSignedUrl(
+      this.publicSignerClient,
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { expiresIn: expiresInSeconds },
+    );
+  }
+}
+
+@Global()
+@Module({
+  providers: [S3Service],
+  exports: [S3Service],
+})
+export class StorageModule {}

@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Locale {
+  en
+  fr
+}
+
+enum ProjectRole {
+  admin
+  form_designer
+  supervisor
+  field_agent
+  analyst
+}
+
+enum DevicePlatform {
+  android
+  ios
+}
+
+enum FormVersionStatus {
+  draft
+  published
+  archived
+}
+
+enum SubmissionStatus {
+  submitted
+  needs_review
+  approved
+  merged
+  rejected
+}
+
+enum RevisionChangeType {
+  initial
+  web_edit
+  conflict_merge
+  duplicate_merge
+  schema_reconcile
+}
+
+enum AttachmentStatus {
+  pending
+  uploading
+  verified
+  missing
+}
+
+enum ExportFormat {
+  xlsx
+  zip
+  json
+  geojson
+  csv
+}
+
+enum ExportStatus {
+  queued
+  processing
+  ready
+  failed
+  expired
+}
+
+model User {
+  id              String              @id @default(uuid()) @db.Uuid
+  email           String              @unique
+  passwordHash    String              @map("password_hash")
+  fullName        String              @map("full_name")
+  preferredLocale Locale              @default(en) @map("preferred_locale")
+  isActive        Boolean             @default(true) @map("is_active")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships     ProjectMembership[]
+  devices         Device[]
+  refreshTokens   RefreshToken[]
+  submissions     Submission[]
+  revisions       SubmissionRevision[]
+  exportJobs      ExportJob[]
+
+  @@map("users")
+}
+
+model Device {
+  id                String         @id @default(uuid()) @db.Uuid
+  userId            String         @map("user_id") @db.Uuid
+  deviceFingerprint String         @map("device_fingerprint")
+  platform          DevicePlatform
+  appVersion        String         @map("app_version")
+  lastSyncSeq       BigInt         @default(0) @map("last_sync_seq")
+  lastSeenAt        DateTime       @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+  submissions   Submission[]
+
+  @@unique([userId, deviceFingerprint])
+  @@map("devices")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  deviceId     String?   @map("device_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  rotatedAt    DateTime? @map("rotated_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Project {
+  id          String              @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String              @unique
+  description String?
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships  ProjectMembership[]
+  forms        Form[]
+  lookupTables LookupTable[]
+  submissions  Submission[]
+  exportJobs   ExportJob[]
+
+  @@map("projects")
+}
+
+model ProjectMembership {
+  id        String      @id @default(uuid()) @db.Uuid
+  projectId String      @map("project_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      ProjectRole
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_memberships")
+}
+
+model Form {
+  id              String        @id @default(uuid()) @db.Uuid
+  projectId       String        @map("project_id") @db.Uuid
+  slug            String
+  title           Json          @db.JsonB
+  submissionCount Int           @default(0) @map("submission_count")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  archivedAt      DateTime?     @map("archived_at") @db.Timestamptz(6)
+
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions    FormVersion[]
+  submissions Submission[]
+  exportJobs  ExportJob[]
+
+  @@unique([projectId, slug])
+  @@index([projectId, archivedAt])
+  @@map("forms")
+}
+
+model FormVersion {
+  id            String            @id @default(uuid()) @db.Uuid
+  formId        String            @map("form_id") @db.Uuid
+  versionNumber Int               @map("version_number")
+  status        FormVersionStatus @default(draft)
+  schemaHash    String            @map("schema_hash")
+  schemaJson    Json              @map("schema_json") @db.JsonB
+  publishedAt   DateTime?         @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  form        Form         @relation(fields: [formId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@unique([formId, versionNumber])
+  @@index([formId, status])
+  @@map("form_versions")
+}
+
+model LookupTable {
+  id          String      @id @default(uuid()) @db.Uuid
+  projectId   String      @map("project_id") @db.Uuid
+  name        String
+  columnsJson Json        @map("columns_json") @db.JsonB
+  version     Int         @default(1)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rows    LookupRow[]
+
+  @@unique([projectId, name])
+  @@map("lookup_tables")
+}
+
+model LookupRow {
+  id        String    @id @default(uuid()) @db.Uuid
+  tableId   String    @map("table_id") @db.Uuid
+  rowKey    String    @map("row_key")
+  data      Json      @db.JsonB
+  syncSeq   BigInt    @default(autoincrement()) @map("sync_seq")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  table LookupTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, rowKey])
+  @@index([tableId, syncSeq])
+  @@map("lookup_rows")
+}
+
+model Submission {
+  id            String           @id @db.Uuid
+  projectId     String           @map("project_id") @db.Uuid
+  formId        String           @map("form_id") @db.Uuid
+  formVersionId String           @map("form_version_id") @db.Uuid
+  submittedById String           @map("submitted_by") @db.Uuid
+  deviceId      String?          @map("device_id") @db.Uuid
+  status        SubmissionStatus @default(submitted)
+  rawPayload    Json             @map("raw_payload") @db.JsonB
+  currentPayload Json            @map("current_payload") @db.JsonB
+  revision      Int              @default(1)
+  syncSeq       BigInt           @default(autoincrement()) @map("sync_seq")
+  duplicateOfId String?          @map("duplicate_of_id") @db.Uuid
+  capturedAt    DateTime         @map("captured_at") @db.Timestamptz(6)
+  syncedAt      DateTime         @default(now()) @map("synced_at") @db.Timestamptz(6)
+
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  form        Form                 @relation(fields: [formId], references: [id], onDelete: Cascade)
+  formVersion FormVersion          @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  submittedBy User                 @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  device      Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  revisions   SubmissionRevision[]
+  attachments Attachment[]
+
+  @@index([formId, syncSeq])
+  @@index([projectId, status, capturedAt, id])
+  @@index([submittedById, syncedAt])
+  @@map("submissions")
+}
+
+model SubmissionRevision {
+  id                  String             @id @default(uuid()) @db.Uuid
+  submissionId        String             @map("submission_id") @db.Uuid
+  revision            Int
+  parentRevision      Int?               @map("parent_revision")
+  changeType          RevisionChangeType @map("change_type")
+  payloadSnapshot     Json               @map("payload_snapshot") @db.JsonB
+  changedFields       Json               @map("changed_fields") @db.JsonB
+  sourceSubmissionIds String[]           @map("source_submission_ids") @db.Uuid
+  actorId             String             @map("actor_id") @db.Uuid
+  reason              String?
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  actor      User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([submissionId, revision])
+  @@map("submission_revisions")
+}
+
+model Attachment {
+  id          String           @id @db.Uuid
+  submissionId String          @map("submission_id") @db.Uuid
+  fieldId     String           @map("field_id")
+  repeatPath  String?          @map("repeat_path")
+  tusUploadId String?          @unique @map("tus_upload_id")
+  objectKey   String?          @map("object_key")
+  mimeType    String           @map("mime_type")
+  byteSize    Int              @map("byte_size")
+  sha256      String
+  status      AttachmentStatus @default(pending)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  verifiedAt  DateTime?        @map("verified_at") @db.Timestamptz(6)
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, status])
+  @@map("attachments")
+}
+
+model ExportJob {
+  id           String       @id @default(uuid()) @db.Uuid
+  projectId    String       @map("project_id") @db.Uuid
+  formId       String       @map("form_id") @db.Uuid
+  requestedById String      @map("requested_by") @db.Uuid
+  format       ExportFormat
+  filters      Json         @db.JsonB
+  options      Json         @db.JsonB
+  status       ExportStatus @default(queued)
+  rowCount     Int          @default(0) @map("row_count")
+  objectKey    String?      @map("object_key")
+  byteSize     BigInt?      @map("byte_size")
+  errorMessage String?      @map("error_message")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt  DateTime?    @map("completed_at") @db.Timestamptz(6)
+  expiresAt    DateTime?    @map("expires_at") @db.Timestamptz(6)
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  form        Form    @relation(fields: [formId], references: [id], onDelete: Cascade)
+  requestedBy User    @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@index([status, createdAt])
+  @@index([expiresAt])
+  @@map("export_jobs")
+}

@@ -1,0 +1,29 @@
+{
+  "name": "compago",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compago: Offline-first field survey & form platform (ODK/ODK-X/Enketo alternative) engineered for flaky 2G/3G networks.",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "dev": "pnpm -r --parallel --if-present dev",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "turbo:build": "turbo run build",
+    "db:generate": "pnpm --filter @compago/db db:generate",
+    "db:migrate:dev": "pnpm --filter @compago/db db:migrate:dev",
+    "db:migrate:deploy": "pnpm --filter @compago/db db:migrate:deploy",
+    "infra:up": "docker compose up -d postgres redis minio minio-init tusd",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  }
+}
