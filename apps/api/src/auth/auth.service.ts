@@ -1,5 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { AuthSessionDto, LoginRequestDto, RefreshRequestDto } from '@compago/api-contracts';
+import type {
+  AuthMeResponseDto,
+  AuthSessionDto,
+  LoginRequestDto,
+  RefreshRequestDto,
+} from '@compago/api-contracts';
 import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -164,6 +169,52 @@ export class AuthService {
         preferredLocale: result.user.preferredLocale,
       },
     };
+  }
+
+  async getMe(userId: string): Promise<AuthMeResponseDto> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        memberships: {
+          orderBy: { createdAt: 'asc' },
+          include: { project: { select: { id: true, slug: true, name: true } } },
+        },
+      },
+    });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Account disabled or missing.');
+    }
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        preferredLocale: user.preferredLocale,
+        createdAt: user.createdAt.toISOString(),
+      },
+      memberships: user.memberships.map((m) => ({
+        projectId: m.projectId,
+        projectSlug: m.project.slug,
+        projectName: m.project.name,
+        role: m.role,
+      })),
+    };
+  }
+
+  async logout(userId: string, refreshToken: string): Promise<{ ok: true }> {
+    const tokenHash = hashToken(refreshToken);
+    const existing = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash },
+      select: { userId: true, familyId: true },
+    });
+    if (existing && existing.userId === userId) {
+      await this.prisma.refreshToken.updateMany({
+        where: { familyId: existing.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return { ok: true };
   }
 
   private async issueSession(

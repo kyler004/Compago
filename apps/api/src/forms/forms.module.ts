@@ -64,6 +64,36 @@ export class FormsController {
     };
   }
 
+  @Get(':formId')
+  @ProjectRoles('admin', 'form_designer', 'supervisor', 'analyst', 'field_agent')
+  async getForm(@Param('projectId') projectId: string, @Param('formId') formId: string) {
+    const form = await this.prisma.form.findFirst({
+      where: { id: formId, projectId },
+      include: {
+        versions: {
+          orderBy: { versionNumber: 'desc' },
+          take: 20,
+        },
+      },
+    });
+    if (!form) throw new NotFoundException('Form not found.');
+    return form;
+  }
+
+  @Get(':formId/versions/:versionId')
+  @ProjectRoles('admin', 'form_designer', 'supervisor', 'analyst', 'field_agent')
+  async getFormVersion(
+    @Param('projectId') projectId: string,
+    @Param('formId') formId: string,
+    @Param('versionId') versionId: string,
+  ) {
+    const version = await this.prisma.formVersion.findFirst({
+      where: { id: versionId, formId, form: { projectId } },
+    });
+    if (!version) throw new NotFoundException('Form version not found.');
+    return version;
+  }
+
   @Post()
   @ProjectRoles('admin', 'form_designer')
   async createForm(@Param('projectId') projectId: string, @Body() body: unknown) {

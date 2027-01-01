@@ -182,5 +182,29 @@ describe('Health, Auth Rotation & Project RBAC (Live Infra)', () => {
       },
     );
     expect(forbiddenForm.status).toBe(403);
+
+    // /auth/me returns user profile and project memberships
+    const me = await jsonFetch<{
+      user: { email: string };
+      memberships: Array<{ projectId: string; role: string }>;
+    }>(`${ctx.baseUrl}/api/v1/auth/me`, { token: agentReg.data.accessToken });
+    expect(me.status).toBe(200);
+    expect(me.data.user.email).toBe('field@compago.cm');
+    expect(me.data.memberships[0]).toMatchObject({ projectId, role: 'field_agent' });
+
+    // /auth/logout revokes refresh token family
+    const logout = await jsonFetch<{ ok: boolean }>(`${ctx.baseUrl}/api/v1/auth/logout`, {
+      method: 'POST',
+      token: agentReg.data.accessToken,
+      body: { refreshToken: agentReg.data.refreshToken },
+    });
+    expect(logout.status).toBe(200);
+    expect(logout.data.ok).toBe(true);
+
+    const refreshAfterLogout = await jsonFetch(`${ctx.baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      body: { refreshToken: agentReg.data.refreshToken },
+    });
+    expect(refreshAfterLogout.status).toBe(401);
   });
 });
