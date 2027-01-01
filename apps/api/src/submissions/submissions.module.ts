@@ -2,8 +2,11 @@ import type {
   SubmissionConflict409Dto,
   SubmissionEditRequestDto,
   SubmissionMergeRequestDto,
+  SubmissionReconcileRequestDto,
 } from '@compago/api-contracts';
+import { validateSubmissionPayload, type FormSchema } from '@compago/schema-engine';
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -26,12 +29,17 @@ import {
   type AuthenticatedRequest,
 } from '../auth/auth.guards';
 import { AuthModule } from '../auth/auth.module';
+import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.module';
+import { S3Service } from '../storage/storage.module';
+
+const submissionStatusValues = ['submitted', 'needs_review', 'approved', 'merged', 'rejected'] as const;
+const statusFilterSchema = z.array(z.enum(submissionStatusValues)).min(1).max(5);
 
 const editSubmissionSchema = z.object({
   expectedRevision: z.number().int().positive(),
   payload: z.record(z.unknown()),
-  status: z.enum(['submitted', 'needs_review', 'approved', 'merged', 'rejected']).optional(),
+  status: z.enum(submissionStatusValues).optional(),
   reason: z.string().max(500).optional(),
 });
 
@@ -43,28 +51,50 @@ const mergeSubmissionsSchema = z.object({
   reason: z.string().min(3).max(500),
 });
 
+const reconcileSubmissionSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  targetFormVersionId: z.string().uuid(),
+  resolvedPayload: z.record(z.unknown()),
+  reason: z.string().min(3).max(500),
+});
+
 @ApiTags('submissions')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, ProjectRoleGuard)
 @Controller('api/v1/projects/:projectId/submissions')
 export class SubmissionsController {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly env = loadEnv();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly s3: S3Service,
+  ) {}
 
   @Get()
   @ProjectRoles('admin', 'form_designer', 'supervisor', 'analyst')
   async list(
     @Param('projectId') projectId: string,
     @Query('formId') formId?: string,
+    @Query('status') statusRaw?: string,
     @Query('cursorSeq') cursorSeq?: string,
     @Query('limit') limitRaw?: string,
   ) {
     const limit = Math.min(Math.max(Number(limitRaw ?? 50) || 50, 1), 200);
     const cursor = cursorSeq && /^\d+$/.test(cursorSeq) ? BigInt(cursorSeq) : undefined;
+    const statuses = statusRaw
+      ? statusFilterSchema.parse(
+          statusRaw
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
+      : undefined;
 
     const rows = await this.prisma.submission.findMany({
       where: {
         projectId,
         ...(formId ? { formId } : {}),
+        ...(statuses ? { status: { in: statuses } } : {}),
         ...(cursor ? { syncSeq: { lt: cursor } } : {}),
       },
       orderBy: [{ syncSeq: 'desc' }],
@@ -103,7 +133,22 @@ export class SubmissionsController {
       },
     });
     if (!submission) throw new NotFoundException('Submission not found.');
-    return { ...submission, syncSeq: submission.syncSeq.toString() };
+
+    const attachmentsWithUrls = await Promise.all(
+      submission.attachments.map(async (att) => {
+        const downloadUrl =
+          att.status === 'verified' && att.objectKey
+            ? await this.s3.getSignedDownloadUrl(this.env.S3_MEDIA_BUCKET, att.objectKey)
+            : undefined;
+        return { ...att, downloadUrl };
+      }),
+    );
+
+    return {
+      ...submission,
+      attachments: attachmentsWithUrls,
+      syncSeq: submission.syncSeq.toString(),
+    };
   }
 
   @Patch(':submissionId')
@@ -120,6 +165,7 @@ export class SubmissionsController {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.submission.findFirst({
         where: { id: submissionId, projectId },
+        include: { formVersion: { select: { schemaJson: true } } },
       });
       if (!current) throw new NotFoundException('Submission not found.');
 
@@ -135,20 +181,31 @@ export class SubmissionsController {
         throw new ConflictException(conflict);
       }
 
+      const validation = validateSubmissionPayload(
+        current.formVersion.schemaJson as unknown as FormSchema,
+        body.payload,
+      );
+      if (!validation.valid) {
+        throw new BadRequestException({
+          message: 'Edited payload violates bound form schema.',
+          issues: validation.issues,
+        });
+      }
+
       const nextRevision = current.revision + 1;
       const updated = await tx.submission.update({
         where: { id: current.id },
         data: {
-          currentPayload: body.payload as never,
+          currentPayload: validation.computedPayload as never,
           status: body.status ?? current.status,
           revision: nextRevision,
         },
       });
 
-      const changedKeys = Object.keys(body.payload).filter(
+      const changedKeys = Object.keys(validation.computedPayload).filter(
         (k) =>
           JSON.stringify((current.currentPayload as Record<string, unknown>)[k]) !==
-          JSON.stringify(body.payload[k]),
+          JSON.stringify(validation.computedPayload[k]),
       );
 
       await tx.submissionRevision.create({
@@ -157,7 +214,7 @@ export class SubmissionsController {
           revision: nextRevision,
           parentRevision: current.revision,
           changeType: 'web_edit',
-          payloadSnapshot: body.payload as never,
+          payloadSnapshot: validation.computedPayload as never,
           changedFields: changedKeys as never,
           sourceSubmissionIds: [current.id],
           actorId,
@@ -182,6 +239,7 @@ export class SubmissionsController {
     return this.prisma.$transaction(async (tx) => {
       const canonical = await tx.submission.findFirst({
         where: { id: body.canonicalSubmissionId, projectId },
+        include: { formVersion: { select: { schemaJson: true } } },
       });
       if (!canonical) throw new NotFoundException('Canonical submission not found.');
 
@@ -197,11 +255,22 @@ export class SubmissionsController {
         throw new ConflictException(conflict);
       }
 
+      const validation = validateSubmissionPayload(
+        canonical.formVersion.schemaJson as unknown as FormSchema,
+        body.resolvedPayload,
+      );
+      if (!validation.valid) {
+        throw new BadRequestException({
+          message: 'Merged payload violates bound form schema.',
+          issues: validation.issues,
+        });
+      }
+
       const nextRevision = canonical.revision + 1;
       const updated = await tx.submission.update({
         where: { id: canonical.id },
         data: {
-          currentPayload: body.resolvedPayload as never,
+          currentPayload: validation.computedPayload as never,
           revision: nextRevision,
           status: 'approved',
         },
@@ -221,9 +290,84 @@ export class SubmissionsController {
           revision: nextRevision,
           parentRevision: canonical.revision,
           changeType: 'duplicate_merge',
-          payloadSnapshot: body.resolvedPayload as never,
-          changedFields: Object.keys(body.resolvedPayload) as never,
+          payloadSnapshot: validation.computedPayload as never,
+          changedFields: Object.keys(validation.computedPayload) as never,
           sourceSubmissionIds: [canonical.id, ...body.mergedSubmissionIds],
+          actorId,
+          reason: body.reason,
+        },
+      });
+
+      return { ...updated, syncSeq: updated.syncSeq.toString() };
+    });
+  }
+
+  @Post(':submissionId/reconcile')
+  @ProjectRoles('admin', 'supervisor')
+  async reconcileSchemaVersion(
+    @Param('projectId') projectId: string,
+    @Param('submissionId') submissionId: string,
+    @Req() req: AuthenticatedRequest,
+    @Body() rawBody: SubmissionReconcileRequestDto,
+  ) {
+    const body = reconcileSubmissionSchema.parse(rawBody);
+    const actorId = req.user!.userId;
+
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.submission.findFirst({
+        where: { id: submissionId, projectId },
+      });
+      if (!current) throw new NotFoundException('Submission not found.');
+
+      if (current.revision !== body.expectedRevision) {
+        const conflict: SubmissionConflict409Dto = {
+          code: 'REVISION_CONFLICT',
+          message: 'Submission changed before schema reconciliation.',
+          baseRevision: body.expectedRevision,
+          latestRevision: current.revision,
+          latestPayload: current.currentPayload as Record<string, unknown>,
+          latestStatus: current.status,
+        };
+        throw new ConflictException(conflict);
+      }
+
+      const targetVersion = await tx.formVersion.findFirst({
+        where: { id: body.targetFormVersionId, formId: current.formId, status: 'published' },
+      });
+      if (!targetVersion) {
+        throw new NotFoundException('Target published form version not found for this form.');
+      }
+
+      const validation = validateSubmissionPayload(
+        targetVersion.schemaJson as unknown as FormSchema,
+        body.resolvedPayload,
+      );
+      if (!validation.valid) {
+        throw new BadRequestException({
+          message: 'Reconciled payload violates target form version schema.',
+          issues: validation.issues,
+        });
+      }
+
+      const nextRevision = current.revision + 1;
+      const updated = await tx.submission.update({
+        where: { id: current.id },
+        data: {
+          formVersionId: targetVersion.id,
+          currentPayload: validation.computedPayload as never,
+          revision: nextRevision,
+        },
+      });
+
+      await tx.submissionRevision.create({
+        data: {
+          submissionId: current.id,
+          revision: nextRevision,
+          parentRevision: current.revision,
+          changeType: 'schema_reconcile',
+          payloadSnapshot: validation.computedPayload as never,
+          changedFields: Object.keys(validation.computedPayload) as never,
+          sourceSubmissionIds: [current.id],
           actorId,
           reason: body.reason,
         },

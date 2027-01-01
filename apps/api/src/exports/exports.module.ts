@@ -3,6 +3,7 @@ import {
   type CreateExportJobRequestDto,
   type ExportBullJobPayload,
   type ExportJobDto,
+  type ExportJobsListResponseDto,
 } from '@compago/api-contracts';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
@@ -13,6 +14,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -62,6 +64,53 @@ export class ExportsController {
     private readonly s3: S3Service,
     @InjectQueue(COMPAGO_QUEUE_EXPORTS) private readonly exportQueue: Queue<ExportBullJobPayload>,
   ) {}
+
+  @Get('exports')
+  @ProjectRoles('admin', 'form_designer', 'supervisor', 'analyst')
+  async listExports(
+    @Param('projectId') projectId: string,
+    @Query('formId') formId?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limitRaw?: string,
+  ): Promise<ExportJobsListResponseDto> {
+    const limit = Math.min(Math.max(Number(limitRaw ?? 50) || 50, 1), 200);
+    const rows = await this.prisma.exportJob.findMany({
+      where: {
+        projectId,
+        ...(formId ? { formId } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+
+    const hasMore = rows.length > limit;
+    const data = hasMore ? rows.slice(0, limit) : rows;
+    const items = await Promise.all(
+      data.map(async (job) => ({
+        id: job.id,
+        projectId: job.projectId,
+        formId: job.formId,
+        format: job.format,
+        status: job.status,
+        rowCount: job.rowCount,
+        byteSize: job.byteSize?.toString(),
+        downloadUrl:
+          job.status === 'ready' && job.objectKey
+            ? await this.s3.getSignedDownloadUrl(this.env.S3_EXPORTS_BUCKET, job.objectKey)
+            : undefined,
+        errorMessage: job.errorMessage ?? undefined,
+        createdAt: job.createdAt.toISOString(),
+        completedAt: job.completedAt?.toISOString(),
+        expiresAt: job.expiresAt?.toISOString(),
+      })),
+    );
+
+    return {
+      items,
+      nextCursor: hasMore ? data[data.length - 1]?.id ?? null : null,
+    };
+  }
 
   @Post('forms/:formId/exports')
   @ProjectRoles('admin', 'form_designer', 'supervisor', 'analyst')

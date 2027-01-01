@@ -279,5 +279,26 @@ describe('Async BullMQ Worker Exports: XLSX, ZIP+Media, JSON & GeoJSON (Live Inf
     expect(jsonRecords).toHaveLength(1);
     expect(jsonRecords[0]?.id).toBe(submissionId);
     expect(jsonRecords[0]?.payload.water_outlets).toHaveLength(2);
+
+    // 5. Verify submission detail returns presigned S3 URL for verified attachment
+    const subDetail = await jsonFetch<{
+      attachments: Array<{ id: string; status: string; downloadUrl?: string }>;
+    }>(`${ctx.baseUrl}/api/v1/projects/${projectId}/submissions/${submissionId}`, {
+      token: admin.data.accessToken,
+    });
+    expect(subDetail.status).toBe(200);
+    const attUrl = subDetail.data.attachments[0]?.downloadUrl;
+    expect(attUrl).toBeTruthy();
+    const attDownload = Buffer.from(await (await fetch(attUrl!)).arrayBuffer());
+    expect(attDownload.equals(mediaBytes)).toBe(true);
+
+    // 6. Verify cursor-paginated GET /exports lists generated export jobs
+    const listExports = await jsonFetch<{ items: ExportJobDto[]; nextCursor: string | null }>(
+      `${ctx.baseUrl}/api/v1/projects/${projectId}/exports?limit=2`,
+      { token: admin.data.accessToken },
+    );
+    expect(listExports.status).toBe(200);
+    expect(listExports.data.items).toHaveLength(2);
+    expect(listExports.data.nextCursor).toBeTruthy();
   });
 });

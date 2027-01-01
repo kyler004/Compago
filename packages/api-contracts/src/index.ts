@@ -158,6 +158,13 @@ export interface SubmissionMergeRequestDto {
   reason: string;
 }
 
+export interface SubmissionReconcileRequestDto {
+  expectedRevision: number;
+  targetFormVersionId: string;
+  resolvedPayload: SubmissionPayload;
+  reason: string;
+}
+
 export interface CreateExportJobRequestDto {
   format: ExportFormatDto;
   filters?: {
@@ -186,6 +193,11 @@ export interface ExportJobDto {
   createdAt: string;
   completedAt?: string;
   expiresAt?: string;
+}
+
+export interface ExportJobsListResponseDto {
+  items: ExportJobDto[];
+  nextCursor: string | null;
 }
 
 export interface ExportBullJobPayload {
