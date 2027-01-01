@@ -37,6 +37,12 @@ describe('Health, Auth Rotation & Project RBAC (Live Infra)', () => {
       redis: 'up',
       storage: 'up',
     });
+
+    const metricsRes = await fetch(`${ctx.baseUrl}/metrics`);
+    expect(metricsRes.status).toBe(200);
+    const metricsBody = await metricsRes.text();
+    expect(metricsBody).toContain('compago_http_requests_total');
+    expect(metricsBody).toContain('compago_bullmq_exports_waiting');
   });
 
   it('returns 400 on Zod validation failures and 409 on duplicate registration', async () => {

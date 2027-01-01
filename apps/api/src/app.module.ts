@@ -8,6 +8,7 @@ import { FormsModule } from './forms/forms.module';
 import { HealthModule } from './health/health.module';
 import { LookupTablesModule } from './lookups/lookups.module';
 import { MediaModule } from './media/media.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProjectsModule } from './projects/projects.module';
 import { RedisModule } from './redis/redis.module';
@@ -34,6 +35,7 @@ const env = loadEnv();
     RedisModule,
     StorageModule,
     HealthModule,
+    MetricsModule,
     AuthModule,
     ProjectsModule,
     LookupTablesModule,

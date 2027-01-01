@@ -11,6 +11,9 @@ const { ZodExceptionFilter } = requireFromHere(
 const { PrismaService } = requireFromHere(
   '../../dist/prisma/prisma.module.js',
 ) as typeof import('../../src/prisma/prisma.module');
+const { MetricsService } = requireFromHere(
+  '../../dist/metrics/metrics.module.js',
+) as typeof import('../../src/metrics/metrics.module');
 const { REDIS_CLIENT } = requireFromHere(
   '../../dist/redis/redis.module.js',
 ) as typeof import('../../src/redis/redis.module');
@@ -63,6 +66,12 @@ export async function bootIntegrationApp(listenPort = 3099): Promise<Integration
 
   app.useGlobalFilters(new ZodExceptionFilter());
   app.enableShutdownHooks();
+
+  const metrics = app.get(MetricsService);
+  app.getHttpAdapter().getInstance().addHook('onResponse', (req, reply, done) => {
+    metrics.recordHttpRequest(req.method, reply.statusCode, reply.elapsedTime);
+    done();
+  });
 
   await app.init();
   await app.listen(listenPort, '0.0.0.0');

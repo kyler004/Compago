@@ -9,6 +9,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { ZodExceptionFilter } from './common/zod-exception.filter';
 import { loadEnv } from './config/env';
+import { MetricsService } from './metrics/metrics.module';
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
@@ -24,6 +25,12 @@ async function bootstrap(): Promise<void> {
   app.useLogger(app.get(Logger));
   app.useGlobalFilters(new ZodExceptionFilter());
   app.enableShutdownHooks();
+
+  const metrics = app.get(MetricsService);
+  app.getHttpAdapter().getInstance().addHook('onResponse', (req, reply, done) => {
+    metrics.recordHttpRequest(req.method, reply.statusCode, reply.elapsedTime);
+    done();
+  });
 
   await app.register(helmet);
   await app.register(compress, { global: true, threshold: 512 });
