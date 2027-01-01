@@ -5,11 +5,12 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Global, Injectable, Module } from '@nestjs/common';
+import { Global, Injectable, Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { loadEnv } from '../config/env';
 
 @Injectable()
-export class S3Service {
+export class S3Service implements OnModuleInit {
+  private readonly logger = new Logger(S3Service.name);
   private readonly env = loadEnv();
   readonly client: S3Client;
   readonly publicSignerClient: S3Client;
@@ -31,6 +32,17 @@ export class S3Service {
       forcePathStyle: true,
       credentials,
     });
+  }
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.ensureBuckets();
+    } catch (err) {
+      this.logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Initial S3 bucket ensure skipped; readiness probe will verify S3 status.',
+      );
+    }
   }
 
   async ensureBuckets(): Promise<void> {

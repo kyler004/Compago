@@ -1,10 +1,21 @@
-import { Body, Controller, HttpException, HttpStatus, Module, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Module,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { RateLimitService } from '../redis/redis.module';
-import { JwtAuthGuard, ProjectRoleGuard } from './auth.guards';
+import { type AuthenticatedRequest, JwtAuthGuard, ProjectRoleGuard } from './auth.guards';
 import { AuthService } from './auth.service';
 
 const registerSchema = z.object({
@@ -57,6 +68,22 @@ export class AuthController {
   async refresh(@Req() req: FastifyRequest, @Body() body: unknown) {
     await this.enforceRateLimit(req, 'refresh', 30);
     return this.authService.refresh(refreshSchema.parse(body));
+  }
+
+  @Get('me')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  async me(@Req() req: AuthenticatedRequest) {
+    return this.authService.getMe(req.user!.userId);
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  async logout(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const parsed = refreshSchema.parse(body);
+    return this.authService.logout(req.user!.userId, parsed.refreshToken);
   }
 }
 

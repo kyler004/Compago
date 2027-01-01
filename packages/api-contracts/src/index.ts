@@ -32,6 +32,44 @@ export interface AuthSessionDto {
   };
 }
 
+export interface AuthMeResponseDto {
+  user: {
+    id: string;
+    email: string;
+    fullName: string;
+    preferredLocale: Locale;
+    createdAt: string;
+  };
+  memberships: Array<{
+    projectId: string;
+    projectSlug: string;
+    projectName: string;
+    role: ProjectRoleDto;
+  }>;
+}
+
+export interface FormVersionDetailDto {
+  id: string;
+  formId: string;
+  versionNumber: number;
+  status: 'draft' | 'published' | 'archived';
+  schemaHash: string;
+  schemaJson: FormSchema;
+  publishedAt: string | null;
+  createdAt: string;
+}
+
+export interface FormDetailResponseDto {
+  id: string;
+  projectId: string;
+  slug: string;
+  title: Record<string, string>;
+  submissionCount: number;
+  createdAt: string;
+  updatedAt: string;
+  versions: FormVersionDetailDto[];
+}
+
 export interface SyncManifestFormVersionDto {
   projectId: string;
   formId: string;
@@ -120,6 +158,13 @@ export interface SubmissionMergeRequestDto {
   reason: string;
 }
 
+export interface SubmissionReconcileRequestDto {
+  expectedRevision: number;
+  targetFormVersionId: string;
+  resolvedPayload: SubmissionPayload;
+  reason: string;
+}
+
 export interface CreateExportJobRequestDto {
   format: ExportFormatDto;
   filters?: {
@@ -148,6 +193,11 @@ export interface ExportJobDto {
   createdAt: string;
   completedAt?: string;
   expiresAt?: string;
+}
+
+export interface ExportJobsListResponseDto {
+  items: ExportJobDto[];
+  nextCursor: string | null;
 }
 
 export interface ExportBullJobPayload {

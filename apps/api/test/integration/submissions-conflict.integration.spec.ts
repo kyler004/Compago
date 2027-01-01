@@ -207,5 +207,80 @@ describe('Web Submissions, 409 Optimistic Lock & Duplicate Merging (Live Infra)'
     const mergedRow = await ctx.prisma.submission.findUniqueOrThrow({ where: { id: subBId } });
     expect(mergedRow.status).toBe('merged');
     expect(mergedRow.duplicateOfId).toBe(subAId);
+
+    // 4. Reject invalid schema edit with 400
+    const badEdit = await jsonFetch(
+      `${ctx.baseUrl}/api/v1/projects/${projectId}/submissions/${subAId}`,
+      {
+        method: 'PATCH',
+        token: supervisor.data.accessToken,
+        body: {
+          expectedRevision: 3,
+          payload: {
+            region_code: 'LT',
+            village_name: 'Bonaberi-Centre',
+            is_functional: 'no',
+            // missing required downtime_days
+            gps_location: { lat: 4.07, lon: 9.67 },
+            water_outlets: [{ flow_liters_per_min: 0, outlet_condition: 'blocked' }],
+          },
+        },
+      },
+    );
+    expect(badEdit.status).toBe(400);
+
+    // 5. Filter submission list by status
+    const approvedList = await jsonFetch<{ items: Array<{ id: string; status: string }> }>(
+      `${ctx.baseUrl}/api/v1/projects/${projectId}/submissions?status=approved`,
+      { token: supervisor.data.accessToken },
+    );
+    expect(approvedList.status).toBe(200);
+    expect(approvedList.data.items.map((i) => i.id)).toEqual([subAId]);
+
+    // 6. Publish v2 form schema and reconcile v1 submission -> v2
+    const v2Schema = {
+      ...SAMPLE_WATER_SURVEY_SCHEMA,
+      nodes: [
+        ...SAMPLE_WATER_SURVEY_SCHEMA.nodes,
+        {
+          id: 'n_committee',
+          fieldId: 'has_committee',
+          type: 'text',
+          required: true,
+          label: { en: 'Management Committee?', fr: 'Comité de gestion ?' },
+        },
+      ],
+    };
+    await jsonFetch(`${ctx.baseUrl}/api/v1/projects/${projectId}/forms/${formId}/draft`, {
+      method: 'PUT',
+      token: supervisor.data.accessToken,
+      body: { schema: v2Schema },
+    });
+    const pubV2 = await jsonFetch<{ id: string; versionNumber: number }>(
+      `${ctx.baseUrl}/api/v1/projects/${projectId}/forms/${formId}/publish`,
+      { method: 'POST', token: supervisor.data.accessToken },
+    );
+    expect(pubV2.status).toBe(201);
+    expect(pubV2.data.versionNumber).toBe(2);
+
+    const reconcile = await jsonFetch<{ formVersionId: string; revision: number }>(
+      `${ctx.baseUrl}/api/v1/projects/${projectId}/submissions/${subAId}/reconcile`,
+      {
+        method: 'POST',
+        token: supervisor.data.accessToken,
+        body: {
+          expectedRevision: 3,
+          targetFormVersionId: pubV2.data.id,
+          reason: 'Upgrade v1 field capture to v2 schema',
+          resolvedPayload: {
+            ...subDetail.data.currentPayload,
+            has_committee: 'yes',
+          },
+        },
+      },
+    );
+    expect(reconcile.status).toBe(201);
+    expect(reconcile.data.formVersionId).toBe(pubV2.data.id);
+    expect(reconcile.data.revision).toBe(4);
   });
 });

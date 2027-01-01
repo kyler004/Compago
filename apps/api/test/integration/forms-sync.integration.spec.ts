@@ -77,6 +77,24 @@ describe('Forms, Delta Manifest, Idempotent Sync & Live tusd Media (Live Infra)'
     expect(published.data.schemaHash).toBe(computeSchemaHash(SAMPLE_WATER_SURVEY_SCHEMA));
     const formVersionId = published.data.id;
 
+    const formDetail = await jsonFetch<{
+      id: string;
+      versions: Array<{ id: string; schemaJson: { formKey: string } }>;
+    }>(`${ctx.baseUrl}/api/v1/projects/${projectId}/forms/${formId}`, {
+      token: admin.data.accessToken,
+    });
+    expect(formDetail.status).toBe(200);
+    expect(formDetail.data.versions[0]?.schemaJson.formKey).toBe(SAMPLE_WATER_SURVEY_SCHEMA.formKey);
+
+    const versionDetail = await jsonFetch<{
+      id: string;
+      schemaJson: { nodes: unknown[] };
+    }>(`${ctx.baseUrl}/api/v1/projects/${projectId}/forms/${formId}/versions/${formVersionId}`, {
+      token: agent.data.accessToken,
+    });
+    expect(versionDetail.status).toBe(200);
+    expect(versionDetail.data.schemaJson.nodes.length).toBeGreaterThan(0);
+
     // 2. Seed initial lookup rows and verify delta sync_seq manifest pull
     await jsonFetch(`${ctx.baseUrl}/api/v1/projects/${projectId}/lookups/regions/rows`, {
       method: 'PUT',
