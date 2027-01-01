@@ -226,8 +226,11 @@ describe('Async BullMQ Worker Exports: XLSX, ZIP+Media, JSON & GeoJSON (Live Inf
     const zipBuf = Buffer.from(await (await fetch(zipReady.downloadUrl!)).arrayBuffer());
     const zip = new AdmZip(zipBuf);
     const entryNames = zip.getEntries().map((e) => e.entryName);
+    expect(entryNames).toContain('data.csv');
     expect(entryNames).toContain('submissions.jsonl');
     expect(entryNames).toContain('manifest.json');
+    const csvText = zip.readAsText('data.csv');
+    expect(csvText).toContain(`"'=CMD(""calc"")"`);
     const mediaEntry = zip.getEntries().find((e) => e.entryName.startsWith(`media/${submissionId}/`));
     expect(mediaEntry).toBeDefined();
     expect(mediaEntry!.getData().equals(mediaBytes)).toBe(true);
@@ -300,5 +303,70 @@ describe('Async BullMQ Worker Exports: XLSX, ZIP+Media, JSON & GeoJSON (Live Inf
     expect(listExports.status).toBe(200);
     expect(listExports.data.items).toHaveLength(2);
     expect(listExports.data.nextCursor).toBeTruthy();
+
+    // 7. Verify export filters (status + capturedAt window) exclude non-matching rows
+    const rejectedSubId = randomUUID();
+    await jsonFetch(`${ctx.baseUrl}/api/v1/sync/submissions/batch`, {
+      method: 'POST',
+      token: admin.data.accessToken,
+      body: {
+        items: [
+          {
+            id: rejectedSubId,
+            projectId,
+            formId,
+            formVersionId,
+            capturedAt: '2026-12-31T12:00:00.000Z',
+            payload: {
+              region_code: 'LT',
+              village_name: 'Rejected Point',
+              is_functional: 'yes',
+              gps_location: { lat: 4.05, lon: 9.7 },
+              water_outlets: [{ flow_liters_per_min: 1, outlet_condition: 'good' }],
+            },
+            attachments: [],
+          },
+        ],
+      },
+    });
+    await jsonFetch(`${ctx.baseUrl}/api/v1/projects/${projectId}/submissions/${rejectedSubId}`, {
+      method: 'PATCH',
+      token: admin.data.accessToken,
+      body: {
+        expectedRevision: 1,
+        status: 'rejected',
+        payload: {
+          region_code: 'LT',
+          village_name: 'Rejected Point',
+          is_functional: 'yes',
+          gps_location: { lat: 4.05, lon: 9.7 },
+          water_outlets: [{ flow_liters_per_min: 1, outlet_condition: 'good' }],
+        },
+      },
+    });
+
+    const filteredJob = await jsonFetch<ExportJobDto>(
+      `${ctx.baseUrl}/api/v1/projects/${projectId}/forms/${formId}/exports`,
+      {
+        method: 'POST',
+        token: admin.data.accessToken,
+        body: {
+          format: 'json',
+          filters: { status: ['rejected'] },
+        },
+      },
+    );
+    const filteredReady = await waitForExportReady(
+      ctx.baseUrl,
+      admin.data.accessToken,
+      projectId,
+      filteredJob.data.id,
+    );
+    expect(filteredReady.rowCount).toBe(1);
+    const filteredRows = (await (await fetch(filteredReady.downloadUrl!)).json()) as Array<{
+      id: string;
+      status: string;
+    }>;
+    expect(filteredRows.map((r) => r.id)).toEqual([rejectedSubId]);
   });
 });
